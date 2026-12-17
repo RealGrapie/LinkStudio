@@ -1,0 +1,58 @@
+# Builds the installer and the portable zip on a clean Windows machine. Start it on GitHub: Actions → Build → Run workflow.
+name: Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install Python and packages
+        run: uv sync --locked
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: echo "version=$(grep -oP "^VERSION = '\K[^']+" src/link_studio/studio.py)" >> "$GITHUB_OUTPUT"
+
+      - name: Nuitka cache
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\Nuitka\Nuitka\Cache
+          key: nuitka-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: nuitka-${{ runner.os }}-
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-ChildItem 'C:\Program Files*\Inno Setup *\ISCC.exe' -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build
+        run: .venv\Scripts\python.exe tools\build.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Link Studio ${{ steps.ver.outputs.version }}
+          path: |
+            build/LinkStudio-*-setup-x64.exe
+            build/LinkStudio-*-portable-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Crash report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuitka-crash-report
+          path: nuitka-crash-report.xml
+          if-no-files-found: ignore

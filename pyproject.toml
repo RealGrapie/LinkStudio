@@ -1,0 +1,31 @@
+[project]
+name = "link-studio"
+version = "1.0"
+description = "Windows app for the Insta360 Link webcam"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [
+    { name = "RealGrapie", email = "28105061+RealGrapie@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "av>=19.0.2",
+    "comtypes>=1.5.0",
+    "pyside6>=6.12.1",
+    "segno>=1.6.6",
+]
+
+[project.scripts]
+link-studio = "link_studio:main"
+
+[build-system]
+requires = ["uv_build>=0.12.22,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "nuitka>=4.4.1",
+    "ziglang>=0.17.1",
+    "zstandard>=0.26.0",
+]
