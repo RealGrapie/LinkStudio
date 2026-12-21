@@ -18,13 +18,14 @@ from PySide6.QtMultimedia import QVideoSink
 from . import ffcapture, recorder, updater, uvc
 from .capture import CaptureConfig, CaptureWorker
 from .control import IMAGE_KEYS, ControlWorker, curve_points
+from .hotkeys import key_name
 from .remote import Remote
 
 
 def _image_key(k: str) -> bool:
     return k in IMAGE_KEYS or (k.endswith('Auto') and k[:-4] in IMAGE_KEYS)
 
-VERSION = '1.0'
+VERSION = '1.1'
 
 # the official app's defaults; they work while Link Studio is in front unless marked global (HOTKEYS_GLOBAL)
 DEFAULT_HOTKEYS = {
@@ -204,6 +205,13 @@ class Studio(QObject):
         if self._prefs.get('remoteOn'):
             self._start_remote()
 
+        # "apply on start": while the saved picture is being put back, the camera's own values must not replace it
+        self._startup_left = 0          # tries left; 0 = not restoring
+        self._startup_timer = QTimer(self)
+        self._startup_timer.setSingleShot(True)
+        self._startup_timer.setInterval(2000)
+        self._startup_timer.timeout.connect(self._check_startup)
+
         self._cthread.start()
         self._refresh_audio_devices()
         QTimer.singleShot(0, self._repair_unfinished)
@@ -280,9 +288,24 @@ class Studio(QObject):
         self._curve_pending = True      # the camera has whatever curve was written last (maybe by the official app)
         threading.Thread(target=self._load_modes, args=(info.get('model') or 'Insta360 Link',), daemon=True).start()
         if self._prefs.get('startupImage') and self._prefs.get('startupValues'):
+            self._startup_left = 3
             self._cApplyImage.emit(self._prefs['startupValues'])
+            self._startup_timer.start()
+
+    def _check_startup(self):
+        """Did the camera take the saved picture? Right after it starts it may miss some of it: send it again."""
+        if not self._startup_left:
+            return
+        want = self._prefs.get('startupValues') or {}
+        missed = [k for k, v in want.items() if self._cam.get(k, v) != v and not (
+            want.get(k + 'Auto') is True or k in ('iso', 'shutter') and want.get('aeAuto', True))]
+        self._startup_left = self._startup_left - 1 if missed else 0
+        if self._startup_left:
+            self._cApplyImage.emit(want)
+            self._startup_timer.start()
 
     def _on_disconnected(self):
+        self._startup_left = 0
         self._connected = False
         self.connectedChanged.emit()
         self.cap.stop()
@@ -335,6 +358,7 @@ class Studio(QObject):
     info = Property('QVariantMap', _get_info, notify=infoChanged)
 
     def _on_state(self, delta):
+        changed = [k for k, v in delta.items() if _image_key(k) and self._cam.get(k) != v]
         self._cam.update(delta)
         self.camChanged.emit()
         if getattr(self, '_curve_pending', False) and 'aeAuto' in self._cam:
@@ -343,8 +367,12 @@ class Studio(QObject):
             self._curve_pending = False
             if self._cam['aeAuto'] is False and self._prefs.get('curve'):
                 self._cSetCurve.emit(list(self._prefs['curve']))
-        if self._prefs.get('startupImage') and any(_image_key(k) for k in delta):
-            values = self._startup_values()
+        if self._prefs.get('startupImage') and changed and not self._startup_left:
+            # only what has really changed: a value the camera refused on start stays saved
+            now = self._startup_values()
+            values = {**now, **(self._prefs.get('startupValues') or {}), **{k: now[k] for k in changed if k in now}}
+            if now.get('aeAuto', True):
+                values = {k: v for k, v in values.items() if k not in ('iso', 'shutter')}
             if values != self._prefs.get('startupValues'):
                 self._prefs['startupValues'] = values
                 self._save_prefs()
@@ -362,20 +390,28 @@ class Studio(QObject):
     # ================================================================ controls
     @Slot(str, int)
     def setValue(self, key, value):
+        self._picture_touched(key)
         self._cSetValue.emit(key, int(value))
         if key == 'aeAuto' and not value and self._prefs.get('curve'):
             self._cSetCurve.emit(list(self._prefs['curve']))   # the curve works in manual exposure
 
     @Slot(str, bool)
     def setAuto(self, key, on):
+        self._picture_touched(key)
         self._cSetAuto.emit(key, bool(on))
 
     @Slot()
     def resetImage(self):
+        self._startup_left = 0
         self._cResetImage.emit()
+
+    def _picture_touched(self, key):
+        if _image_key(key):
+            self._startup_left = 0      # the user's own choice wins over the saved picture
 
     @Slot(bool)
     def setStartupImage(self, on):
+        self._startup_left = 0
         self._prefs['startupImage'] = bool(on)
         if on:
             self._prefs['startupValues'] = self._startup_values()
@@ -460,6 +496,7 @@ class Studio(QObject):
     @Slot()
     def factoryReset(self):
         """Camera back to factory settings (as the official app does it); the camera restarts."""
+        self._startup_left = 0
         self._prefs.pop('curve', None)
         self._save_prefs()
         self.prefsChanged.emit()
@@ -506,6 +543,7 @@ class Studio(QObject):
         if mode and mode != (self._cam.get('mode') or 'normal'):
             self._cSetMode.emit(mode)
         if p.get('image'):
+            self._startup_left = 0
             self._cApplyImage.emit(p['image'])
             if p['image'].get('aeAuto') is False and p.get('curve'):
                 self.setCurve(p['curve'])
@@ -935,6 +973,11 @@ class Studio(QObject):
         self.prefsChanged.emit()
         self._apply_hotkeys()
 
+    @Slot(int, result=str)
+    def keyName(self, scan_code):
+        """Name of a key by its place on the keyboard: in the Russian layout Qt reports the F key as "А"."""
+        return key_name(scan_code)
+
     @Slot()
     def suspendHotkeys(self):
         """While the user types a new shortcut, the old ones must not fire."""
@@ -1203,7 +1246,7 @@ class Studio(QObject):
             args = [f'--updated={VERSION}'] + (['--tray'] if not self._visible else [])
             try:
                 updater.install(self._update, new_file, args)
-            except (OSError, RuntimeError, ValueError) as e:     # e.g. a folder we may not write to
+            except Exception as e:          # a folder we may not write to, a damaged zip...
                 print('update install failed:', e)
                 QDesktopServices.openUrl(QUrl(self._update['page']))
                 ok = False

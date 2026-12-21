@@ -135,6 +135,11 @@ class VideoFeed:
             self._cv.notify_all()
 
 
+class _Server(ThreadingHTTPServer):
+    allow_reuse_address = False     # on Windows it would share a port another program already listens on
+    daemon_threads = True
+
+
 class Remote(QObject):
     command = Signal('QVariantMap')     # emitted from the server thread, handled on the main thread
 
@@ -234,13 +239,12 @@ class Remote(QObject):
 
         for p in range(port, port + 10):
             try:
-                self._server = ThreadingHTTPServer(('0.0.0.0', p), Handler)
+                self._server = _Server(('0.0.0.0', p), Handler)
                 break
             except OSError:
                 continue
         if self._server is None:
             return False
-        self._server.daemon_threads = True
         self.video._stop = False
         self.port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever, name='remote', daemon=True)

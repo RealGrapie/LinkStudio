@@ -12,6 +12,7 @@ user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
 
 WM_HOTKEY = 0x0312
 WM_ERASEBKGND = 0x0014
+user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
 user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.FillRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT), ctypes.c_void_p]
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
@@ -56,6 +57,15 @@ def parse(seq: str) -> tuple[int, int] | None:
     if vk is None:
         return None
     return mods, vk
+
+
+def key_name(scan_code: int) -> str:
+    """The name parse() knows for a letter, digit or punctuation key, '' for any other key. Independent of the
+    input language: a hotkey is a virtual key, and those keep their Latin letters in every layout."""
+    vk = user32.MapVirtualKeyW(scan_code & 0xFF, 1)        # MAPVK_VSC_TO_VK
+    if 0x30 <= vk <= 0x39 or 0x41 <= vk <= 0x5A:
+        return chr(vk)
+    return next((k for k, v in _VK.items() if v == vk and k in "=-,./;'[]\\`"), '')
 
 
 class _Filter(QAbstractNativeEventFilter):

@@ -21,8 +21,9 @@ Windows app for the Insta360 Link webcam: Python 3.13, PySide6/QML, PyAV, comtyp
 - `recorder.py`: MKV/MP4/AVI writer (video copied, audio encoded) and `repair()` for interrupted files.
 - `remote.py`, `remote_page.py`: phone remote (HTTP server on the LAN and its single page).
 - `updater.py`: update check at start (GitHub latest release, sha256 from the API). Installed: runs the new setup
-  with `/VERYSILENT /relaunch=...`. Portable: unpacks the zip to `_update`, moves the running files to `_old` (running
-  files can be renamed, not overwritten), moves the new ones in, rolls back on any error. The new process gets
+  with `/VERYSILENT /relaunch=...`. Portable: unpacks the zip to `_update`, moves the app's own files (listed in
+  `files.txt`, written by `build.py`) to `_old` (running files can be renamed, not overwritten), moves the new ones in,
+  rolls back on any error; other files in the folder stay. HTTPS needs `libssl`/`libcrypto` in the build. The new process gets
   `--updated=<old version>`, waits for the old one to quit and removes `_old`.
 - `hotkeys.py`: global hotkeys (`RegisterHotKey` and a native event filter).
 - `studio.py`: `Studio`, the object QML sees as `studio`. `qml/`: the interface (`Theme`, `Tr` singletons).

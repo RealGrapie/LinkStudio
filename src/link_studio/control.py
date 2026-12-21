@@ -395,6 +395,8 @@ class ControlWorker(QObject):
     def setAuto(self, key: str, on: bool):
         if not self.cam or key not in AUTO_CAPABLE or key not in self.ranges:
             return
+        if on:
+            self._pending.pop(key, None)    # a slider value still waiting would switch auto off again
         pset, pid = CONTROLS[key]
         if self._safe(self.cam.set, pset, pid, self.state.get(key, self.ranges[key].default), on):
             self.state[key + 'Auto'] = on

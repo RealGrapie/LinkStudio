@@ -48,6 +48,7 @@ AbstractButton {
         let key = names[k]
         if (!key && k >= Qt.Key_F1 && k <= Qt.Key_F24) key = "F" + (k - Qt.Key_F1 + 1)
         if (!key && ((k >= Qt.Key_A && k <= Qt.Key_Z) || (k >= Qt.Key_0 && k <= Qt.Key_9))) key = String.fromCharCode(k)
+        if (!key) key = studio.keyName(e.nativeScanCode)     // another input language, or Shift changed the character
         if (!key) return
         const m = e.modifiers
         const isF = key.length > 1 && key[0] === "F"

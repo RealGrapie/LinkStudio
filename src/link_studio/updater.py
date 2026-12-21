@@ -2,6 +2,7 @@
 
 Two kinds of the built app: installed (Inno Setup, an uninstaller next to the exe) updates by running the new setup
 silently; portable (the zip) swaps its own files: the running ones are moved to `_old`, the new ones put in place.
+Anything else in the portable folder (recordings, notes) stays where it is.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ REPO = 'RealGrapie/LinkStudio'
 API = os.environ.get('LINKSTUDIO_UPDATE_URL') or f'https://api.github.com/repos/{REPO}/releases/latest'
 SUFFIX = {'installed': '-setup-x64.exe', 'portable': '-portable-x64.zip'}
 KEEP = {'link studio.ini', '_old', '_update'}      # portable: never moved by an update
+FILE_LIST = 'files.txt'     # the app's own files, written by tools/build.py
 
 
 def frozen() -> bool:
@@ -143,6 +145,21 @@ def _files(root: str, skip=()) -> list[str]:
     return out
 
 
+def _own_files(app: str, new: list[str]) -> list[str]:
+    """The app's files that are there now: those on its list, and any the new version brings too."""
+    names = {os.path.normcase(f): f for f in new}
+    try:
+        with open(os.path.join(app, FILE_LIST), encoding='utf-8') as f:
+            for line in f.read().splitlines():
+                rel = os.path.normpath(line.strip()) if line.strip() else ''
+                if rel and not os.path.isabs(rel) and not os.path.splitdrive(rel)[0] and not rel.startswith('..'):
+                    names.setdefault(os.path.normcase(rel), rel)
+    except (OSError, UnicodeDecodeError):
+        pass
+    return [f for f in names.values()
+            if f.split(os.sep)[0].lower() not in KEEP and os.path.isfile(os.path.join(app, f))]
+
+
 def _move(src: str, dst: str) -> None:
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     os.replace(src, dst)
@@ -150,25 +167,30 @@ def _move(src: str, dst: str) -> None:
 
 def swap_portable(zip_path: str, app: str) -> None:
     """Puts the files of the new zip in place of the running app's (running files can be renamed, not overwritten).
-    Everything moved is put back if a step fails."""
+    Only the app's own files are touched. Everything moved is put back if a step fails."""
     new_root = os.path.join(app, '_update')
     old_root = os.path.join(app, '_old')
     shutil.rmtree(new_root, ignore_errors=True)
     shutil.rmtree(old_root, ignore_errors=True)
-    with zipfile.ZipFile(zip_path) as z:
-        z.extractall(new_root)
-    os.remove(zip_path)
-    tops = os.listdir(new_root)
-    src = os.path.join(new_root, tops[0]) if len(tops) == 1 and os.path.isdir(os.path.join(new_root, tops[0])) \
-        else new_root
-    if not os.path.isfile(os.path.join(src, 'Link Studio.exe')):
-        raise RuntimeError('no Link Studio.exe in the update')
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            z.extractall(new_root)
+        os.remove(zip_path)
+        tops = os.listdir(new_root)
+        src = os.path.join(new_root, tops[0]) if len(tops) == 1 and os.path.isdir(os.path.join(new_root, tops[0])) \
+            else new_root
+        if not os.path.isfile(os.path.join(src, 'Link Studio.exe')):
+            raise RuntimeError('no Link Studio.exe in the update')
+        new_files = _files(src, KEEP)
+    except Exception:
+        shutil.rmtree(new_root, ignore_errors=True)
+        raise
     moved_old, moved_new = [], []
     try:
-        for rel in _files(app, KEEP):
+        for rel in _own_files(app, new_files):
             _move(os.path.join(app, rel), os.path.join(old_root, rel))
             moved_old.append(rel)
-        for rel in _files(src):
+        for rel in new_files:
             _move(os.path.join(src, rel), os.path.join(app, rel))
             moved_new.append(rel)
     except OSError:

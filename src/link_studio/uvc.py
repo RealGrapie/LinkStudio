@@ -113,6 +113,7 @@ PROC = {'brightness': 0, 'contrast': 1, 'hue': 2, 'saturation': 3, 'sharpness': 
 XU_MAIN = GUID('{faf1672d-b71b-4793-8c91-7b1c9b7f95f8}')
 XU_B = GUID('{e307e649-4618-a3ff-82fc-2d8b5f216773}')
 XU_C = GUID('{a8bd5df2-1a98-474e-8dd0-d92672d194fa}')
+XU_NO_READ = {('main', 20)}     # tracked people: reading it can make the camera stop answering for seconds
 XU_UNITS = {'main': XU_MAIN, 'b': XU_B, 'c': XU_C}
 
 
@@ -141,7 +142,10 @@ def _enum(category: GUID):
             return
         if not fetched:
             return
-        bag = mon.BindToStorage(None, None, byref(IPropertyBag._iid_)).QueryInterface(IPropertyBag)
+        try:
+            bag = mon.BindToStorage(None, None, byref(IPropertyBag._iid_)).QueryInterface(IPropertyBag)
+        except comtypes.COMError:
+            continue                # one broken device must not hide the others
         vals = {}
         for key in ('FriendlyName', 'DevicePath'):
             v = VARIANT()
@@ -306,6 +310,8 @@ class KsCamera:
         for unit, node in self.xu_nodes.items():
             out[unit] = {}
             for sel in range(1, 33):
+                if (unit, sel) in XU_NO_READ:
+                    continue
                 try:
                     out[unit][sel] = self.xu_get(unit, sel)
                 except (OSError, comtypes.COMError):

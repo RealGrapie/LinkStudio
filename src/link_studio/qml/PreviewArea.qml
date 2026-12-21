@@ -29,14 +29,15 @@ Rectangle {
         acceptedButtons: Qt.LeftButton
         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         property point start
-        onPressed: (m) => { start = Qt.point(m.x, m.y); studio.dragBegin() }
+        property bool aimed: false      // double-clicked: a shake before the release must not cut the turn short
+        onPressed: (m) => { aimed = false; start = Qt.point(m.x, m.y); studio.dragBegin() }
         onPositionChanged: (m) => {
-            if (pressed) studio.dragTo((m.x - start.x) / width, (m.y - start.y) / height)
+            if (pressed && !aimed) studio.dragTo((m.x - start.x) / width, (m.y - start.y) / height)
         }
         onReleased: studio.dragEnd()
         onCanceled: studio.dragEnd()
-        onDoubleClicked: (m) => studio.aimAt(m.x / width - 0.5, m.y / height - 0.5)
-        onWheel: (w) => studio.zoomBy(w.angleDelta.y > 0 ? 1 : -1)
+        onDoubleClicked: (m) => { aimed = true; studio.aimAt(m.x / width - 0.5, m.y / height - 0.5) }
+        onWheel: (w) => { if (w.angleDelta.y) studio.zoomBy(w.angleDelta.y > 0 ? 1 : -1) }
     }
 
     // whiteboard search hint, top centre (shown even with the preview closed, like the official app)

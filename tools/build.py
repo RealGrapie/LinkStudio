@@ -40,7 +40,6 @@ DLL_UNUSED = [
     'qt6quickcontrols2imagine*', 'qt6quickcontrols2material*', 'qt6quickcontrols2universal*',
     'qt6quickcontrols2windows*',
     'opengl32sw.dll',                     # software OpenGL fallback; Qt Quick draws with Direct3D 11
-    'libcrypto-*', 'libssl-*',            # TLS; we only use a local socket
     # Qt Multimedia's own FFmpeg backend: we only push frames into a QVideoSink, and PyAV brings its own FFmpeg
     # (two FFmpeg copies in one process also confused ffcapture's lookup of the loaded avformat)
     'PySide6/qt-plugins/multimedia/ffmpegmediaplugin.dll',
@@ -102,6 +101,13 @@ if code:
 os.replace(os.path.join(BUILD, 'entry.dist'), APP)
 for f in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
     shutil.copy(os.path.join(ROOT, f), APP)
+for f in ('libssl-3*.dll', 'libcrypto-3*.dll'):        # without them the update check can't use HTTPS
+    if not glob.glob(os.path.join(APP, f)):
+        sys.exit(f'{f} is missing in the build')
+# the app's own files: a portable update replaces these and leaves everything else in the folder alone
+own = [os.path.relpath(os.path.join(d, f), APP) for d, _, files in os.walk(APP) for f in files]
+with open(os.path.join(APP, 'files.txt'), 'w', encoding='utf-8') as out:
+    out.write('\n'.join(sorted(own + ['files.txt'])) + '\n')
 
 # portable: the folder in a zip (settings are kept next to the exe when there is no uninstaller)
 portable = os.path.join(BUILD, f'LinkStudio-{VERSION}-portable-x64.zip')

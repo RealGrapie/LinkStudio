@@ -1,6 +1,6 @@
 [project]
 name = "link-studio"
-version = "1.0"
+version = "1.1"
 description = "Windows app for the Insta360 Link webcam"
 readme = "README.md"
 license = "GPL-3.0-only"
